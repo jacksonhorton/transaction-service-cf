@@ -158,29 +158,41 @@ export default {
 			}
 		}
 
-		if (request.method === "POST" && url.pathname === "/sync") {
-			if (!(await isAuthorized(request, env))) {
-				return json({ error: "Unauthorized" }, 401);
-			}
-
-			try {
-				const result = await runFullSync(env);
-				return json(result, result.success ? 200 : 207);
-			} catch (error) {
-				console.error(
-					JSON.stringify({
-						message: "manual sync failed",
-						error: errorMessage(error),
-					}),
-				);
-
-				return json({ success: false, error: errorMessage(error) }, 500);
-			}
+		if (
+			request.method === "POST" &&
+			(url.pathname === "/sync" || url.pathname === "/scheduled-sync")
+		) {
+			return handleManualSync(request, env, url.pathname);
 		}
 
 		return json({ error: "Not found" }, 404);
 	},
 };
+
+async function handleManualSync(
+	request: Request,
+	env: AppEnv,
+	pathname: string,
+): Promise<Response> {
+	if (!(await isAuthorized(request, env))) {
+		return json({ error: "Unauthorized" }, 401);
+	}
+
+	try {
+		const result = await runFullSync(env);
+		return json(result, result.success ? 200 : 207);
+	} catch (error) {
+		console.error(
+			JSON.stringify({
+				message: "manual sync failed",
+				pathname,
+				error: errorMessage(error),
+			}),
+		);
+
+		return json({ success: false, error: errorMessage(error) }, 500);
+	}
+}
 
 async function runFullSync(env: AppEnv) {
 	const startedAt = new Date().toISOString();
@@ -1172,18 +1184,14 @@ async function isAuthorized(request: Request, env: AppEnv): Promise<boolean> {
 	return constantTimeEqual(authorization, expected);
 }
 
-function constantTimeEqual(left: string, right: string): boolean {
+async function constantTimeEqual(left: string, right: string): Promise<boolean> {
 	const encoder = new TextEncoder();
-	const leftBytes = encoder.encode(left);
-	const rightBytes = encoder.encode(right);
-	const length = Math.max(leftBytes.length, rightBytes.length);
-	let diff = leftBytes.length ^ rightBytes.length;
+	const [leftDigest, rightDigest] = await Promise.all([
+		crypto.subtle.digest("SHA-256", encoder.encode(left)),
+		crypto.subtle.digest("SHA-256", encoder.encode(right)),
+	]);
 
-	for (let index = 0; index < length; index++) {
-		diff |= (leftBytes[index] ?? 0) ^ (rightBytes[index] ?? 0);
-	}
-
-	return diff === 0;
+	return crypto.subtle.timingSafeEqual(leftDigest, rightDigest);
 }
 
 function getPlaidErrorCode(error: unknown): string | undefined {

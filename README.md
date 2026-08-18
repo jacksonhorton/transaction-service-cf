@@ -106,9 +106,11 @@ curl -H "Authorization: Bearer $SYNC_SECRET" \
 ## Manual Sync
 
 ```bash
-curl -X POST "https://your-worker.workers.dev/sync" \
+curl -X POST "https://your-worker.workers.dev/scheduled-sync" \
 	-H "Authorization: Bearer $SYNC_SECRET"
 ```
+
+`POST /sync` is also supported as a shorter alias.
 
 ## Google Sheet Columns
 
