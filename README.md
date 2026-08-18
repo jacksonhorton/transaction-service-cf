@@ -1,54 +1,121 @@
-# Durable Objects Starter
+# Transaction Service Worker
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/cloudflare/templates/tree/main/hello-world-do-template)
+Cloudflare Worker that syncs finalized Plaid transactions into a Google Sheet.
 
-<!-- dash-content-start -->
+The Worker runs every 6 hours, stores Plaid Items/accounts/transactions in D1, and appends only transactions where `pending = false` and `exported_to_sheets_at IS NULL`.
 
-This is a [Durable Object](https://developers.cloudflare.com/durable-objects/) starter template. It comes with a `sayHello` method that returns `Hello World!`.
+## Required Secrets
 
-<!-- dash-content-end -->
-
-Outside of this repo, you can start a new project with this template using [C3](https://developers.cloudflare.com/pages/get-started/c3/) (the `create-cloudflare` CLI):
+Set these with Wrangler:
 
 ```bash
-npm create cloudflare@latest -- --template=cloudflare/templates/hello-world-do-template
+npx wrangler secret put PLAID_CLIENT_ID
+npx wrangler secret put PLAID_SECRET
+npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_EMAIL
+npx wrangler secret put GOOGLE_PRIVATE_KEY
+npx wrangler secret put SYNC_SECRET
 ```
 
-## Getting Started
+`GOOGLE_PRIVATE_KEY` can contain literal `\n` characters or real newlines.
 
-First, run:
+## Wrangler Vars
+
+`wrangler.json` stores non-secret settings:
+
+```json
+{
+	"PLAID_ENV": "production",
+	"GOOGLE_SHEET_ID": "your-spreadsheet-id",
+	"GOOGLE_TRANSACTIONS_TAB": "Transactions"
+}
+```
+
+Share the spreadsheet with `GOOGLE_SERVICE_ACCOUNT_EMAIL` or Google Sheets writes will fail.
+
+## D1 Setup
+
+Apply the migration:
 
 ```bash
-npm install
-# or
-yarn install
-# or
-pnpm install
-# or
-bun install
+npx wrangler d1 migrations apply transaction-service
 ```
 
-Then run the development server (using the package manager of your choice):
+For local development:
 
 ```bash
-npm run dev
+npx wrangler d1 migrations apply transaction-service --local
 ```
 
-Open [http://localhost:8787](http://localhost:8787) with your browser to see the result.
+## Register Plaid Items
 
-You can start editing the project by modifying `src/index.ts`.
+The easiest way to connect a real bank is to open:
 
-## Deploying To Production
+```txt
+https://your-worker.workers.dev/link
+```
 
-| Command             | Action                                |
-| :------------------ | :------------------------------------ |
-| `npm run deploy`    | Deploy your application to Cloudflare |
-| `npm wrangler tail` | View real-time logs for all Workers   |
+Enter your `SYNC_SECRET`, an `item_key`, and a label. The page opens Plaid Link, then stores the resulting Plaid access token in D1.
 
-## Learn More
+You can also create a Link token directly:
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+curl -X POST "https://your-worker.workers.dev/link-token" \
+	-H "Authorization: Bearer $SYNC_SECRET" \
+	-H "Content-Type: application/json" \
+	-d '{
+		"item_key": "chase",
+		"label": "Chase"
+	}'
+```
 
-- [Durable Objects](https://developers.cloudflare.com/durable-objects/) - learn about Durable Objects
+Register a bank item with a Plaid `public_token`:
 
-Your feedback and contributions are welcome!
+```bash
+curl -X POST "https://your-worker.workers.dev/items" \
+	-H "Authorization: Bearer $SYNC_SECRET" \
+	-H "Content-Type: application/json" \
+	-d '{
+		"item_key": "chase",
+		"label": "Chase",
+		"public_token": "public-production-..."
+	}'
+```
+
+Or register an existing `access_token`:
+
+```bash
+curl -X POST "https://your-worker.workers.dev/items" \
+	-H "Authorization: Bearer $SYNC_SECRET" \
+	-H "Content-Type: application/json" \
+	-d '{
+		"item_key": "chase",
+		"label": "Chase",
+		"access_token": "access-production-..."
+	}'
+```
+
+Registration initializes the Plaid transactions cursor from `now`, so old transaction history is not exported.
+
+List registered items:
+
+```bash
+curl -H "Authorization: Bearer $SYNC_SECRET" \
+	"https://your-worker.workers.dev/items"
+```
+
+## Manual Sync
+
+```bash
+curl -X POST "https://your-worker.workers.dev/sync" \
+	-H "Authorization: Bearer $SYNC_SECRET"
+```
+
+## Google Sheet Columns
+
+The Worker creates the tab if needed and writes this header if the sheet is empty:
+
+```txt
+Date, Authorized Date, Institution, Account, Account Mask, Merchant, Description, Amount, Currency, Category, Notes, Transaction ID
+```
+
+`Category` and `Notes` are intentionally blank so you can categorize transactions manually.

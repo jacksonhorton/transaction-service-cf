@@ -6,6 +6,8 @@
 # $ git config --global mergetool.keepBackup false
 *.orig
 
+private
+
 # Created by git when using merge tools for conflicts
 *.BACKUP.*
 *.BASE.*
@@ -197,3 +199,7 @@ dist
 !.env.example
 .dev.vars*
 !.dev.vars.example
+
+# Local credential exports
+trransactionsservicecf-*.json
+*service-account*.json

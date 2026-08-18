@@ -2,21 +2,25 @@
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "transaction-service-cf",
 	"main": "src/index.ts",
-	"compatibility_date": "2025-10-08",
+	"compatibility_date": "2026-08-14",
+	"compatibility_flags": ["nodejs_compat"],
 	"upload_source_maps": true,
-	"migrations": [
+	"triggers": {
+		"crons": [
+			"0 */6 * * *"
+		]
+	},
+	"d1_databases": [
 		{
-			"new_sqlite_classes": ["MyDurableObject"],
-			"tag": "v1"
+			"binding": "DB",
+			"database_name": "transaction-service",
+			"database_id": "a132487c-980c-4b2b-9470-06fecd1e640b"
 		}
 	],
-	"durable_objects": {
-		"bindings": [
-			{
-				"class_name": "MyDurableObject",
-				"name": "MY_DURABLE_OBJECT"
-			}
-		]
+	"vars": {
+		"PLAID_ENV": "production",
+		"GOOGLE_SHEET_ID": "1ePHpsoL4eyrr9-F69Rt8XWo5Dh_3-3iFr8poru-BveQ",
+		"GOOGLE_TRANSACTIONS_TAB": "Transactions"
 	},
 	"observability": {
 		"enabled": true
