@@ -75,6 +75,7 @@ const TRANSACTION_SHEET_HEADERS = [
 	"Category",
 	"Notes",
 	"Transaction ID",
+	"Exclude",
 ];
 
 const TRANSACTION_ID_COLUMN = sheetColumnName(
@@ -722,12 +723,82 @@ async function ensureTransactionSheet(
 	);
 
 	if (actual !== expected) {
-		throw new Error(
-			`The "${tabName}" header does not match the Worker export format. Expected: ${TRANSACTION_SHEET_HEADERS.join(
-				", ",
-			)}`,
+		throw new Error(buildTransactionHeaderMismatchMessage(tabName, existingHeader));
+	}
+}
+
+function buildTransactionHeaderMismatchMessage(
+	tabName: string,
+	existingHeader: string[],
+): string {
+	const expectedHeader = TRANSACTION_SHEET_HEADERS;
+	const comparedHeader = existingHeader.slice(0, expectedHeader.length);
+	const mismatchCount = Math.max(expectedHeader.length, comparedHeader.length);
+	const mismatches: string[] = [];
+
+	for (let index = 0; index < mismatchCount; index++) {
+		const expected = expectedHeader[index];
+		const actual = comparedHeader[index];
+
+		if (actual === expected) {
+			continue;
+		}
+
+		mismatches.push(
+			`${sheetColumnName(index + 1)} (column ${
+				index + 1
+			}): expected ${formatHeaderValue(expected)} but found ${formatHeaderValue(
+				actual,
+			)}${formatHeaderDifference(expected, actual)}`,
 		);
 	}
+
+	return [
+		`The "${tabName}" header does not match the Worker export format.`,
+		`Expected ${expectedHeader.length} columns, found ${comparedHeader.length}.`,
+		`Mismatches: ${mismatches.join("; ") || "none"}.`,
+		`Expected header: ${expectedHeader.map(formatHeaderValue).join(", ")}.`,
+		`Found header: ${
+			comparedHeader.length > 0
+				? comparedHeader.map(formatHeaderValue).join(", ")
+				: "(empty)"
+		}.`,
+	].join(" ");
+}
+
+function formatHeaderValue(value: string | undefined): string {
+	return value === undefined ? "(missing)" : JSON.stringify(value);
+}
+
+function formatHeaderDifference(
+	expected: string | undefined,
+	actual: string | undefined,
+): string {
+	if (expected === undefined || actual === undefined) {
+		return "";
+	}
+
+	const notes: string[] = [];
+	const leadingWhitespace = actual.match(/^\s*/)?.[0].length ?? 0;
+	const trailingWhitespace = actual.match(/\s*$/)?.[0].length ?? 0;
+
+	if (actual.trim() === expected) {
+		notes.push("matches after trimming");
+	} else if (actual.toLowerCase() === expected.toLowerCase()) {
+		notes.push("case differs");
+	} else if (actual.trim().toLowerCase() === expected.toLowerCase()) {
+		notes.push("matches after trimming and ignoring case");
+	}
+
+	if (leadingWhitespace > 0) {
+		notes.push(`leading whitespace: ${leadingWhitespace}`);
+	}
+
+	if (trailingWhitespace > 0) {
+		notes.push(`trailing whitespace: ${trailingWhitespace}`);
+	}
+
+	return notes.length > 0 ? ` (${notes.join("; ")})` : "";
 }
 
 async function ensureSheetExists(
